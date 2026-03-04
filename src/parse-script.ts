@@ -69,7 +69,7 @@ function parseSections(content: string): ScriptSection[] {
 
   const sections: ScriptSection[] = [];
 
-  const headingRe = /###\s+[^\n]*?(Hook|Key Point|Demo Tip|CTA)[^\n]*/gi;
+  const headingRe = /#{2,6}\s+[^\n]*?(Hook|Key Point|Demo Tip|CTA)[^\n]*/gi;
   const matches: Array<{ id: ScriptSection["id"]; headingStart: number; contentStart: number }> = [];
 
   let m: RegExpExecArray | null;
@@ -83,21 +83,35 @@ function parseSections(content: string): ScriptSection[] {
     }
   }
 
+  // Ensure all sections are present
+  const foundIds = new Set(matches.map(m => m.id));
+  const missing = Object.values(SECTION_MAP).filter(id => !foundIds.has(id));
+  if (missing.length > 0) {
+    throw new Error(`Missing required sections: ${missing.map(id => SECTION_NAMES[id]).join(", ")}`);
+  }
+
   for (let i = 0; i < matches.length; i++) {
     const { id, contentStart } = matches[i];
     const end = i + 1 < matches.length ? matches[i + 1].headingStart : scriptBlock.length;
     const chunk = scriptBlock.slice(contentStart, end);
 
     // Extract spoken text from blockquote lines (> ...)
-    const blockquoteLines = (chunk.match(/^>\s+.+/gm) ?? [])
-      .map((l) => l.replace(/^>\s+/, "").trim());
+    // Allow optional space after >
+    const blockquoteLines = (chunk.match(/^>\s*.+/gm) ?? [])
+      .map((l) => l.replace(/^>\s*/, "").trim());
     const rawSpoken = blockquoteLines.join(" ");
+    
+    if (!rawSpoken.trim()) {
+      throw new Error(`Missing spoken text for section: ${SECTION_NAMES[id]}`);
+    }
 
     // Extract on-screen text
     const onScreenMatch = chunk.match(/\*\*On-screen text:\*\*\s*(.+)/i);
     const onScreenText = onScreenMatch ? onScreenMatch[1].trim().replace(/^\[|\]$/g, "") : "";
 
-    const screenCallouts = extractScreenCallouts(rawSpoken);
+    // Search for screen callouts in the entire chunk, not just spoken text
+    // This allows [SCREEN: ...] to be on its own line outside blockquotes
+    const screenCallouts = extractScreenCallouts(chunk);
     const spokenText = stripScreenCallouts(rawSpoken);
 
     sections.push({

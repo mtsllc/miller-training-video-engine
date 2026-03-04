@@ -4,6 +4,7 @@
   "description": "Remotion-based short video rendering pipeline for Miller Training AI",
   "main": "index.js",
   "scripts": {
+    "test": "jest",
     "studio": "remotion studio src/index.tsx",
     "render": "ts-node scripts/run-pipeline.sh",
     "parse": "ts-node src/parse-script.ts",
@@ -30,8 +31,11 @@
     "remotion": "^4.0.432"
   },
   "devDependencies": {
+    "@types/jest": "^30.0.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "jest": "^30.2.0",
+    "ts-jest": "^29.4.6",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   }

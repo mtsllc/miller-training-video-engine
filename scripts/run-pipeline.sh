@@ -33,11 +33,8 @@ fi
 
 mkdir -p "${AUDIO_DIR}" "${OUTPUT_DIR}"
 
-# Step 1: Parse script.md → ScriptJSON
-echo ""
-echo "==> Step 1: Parsing script.md..."
-npx ts-node src/parse-script.ts "${SCRIPT_MD}" "${TOPIC_SLUG}" > "${AUDIO_DIR}/script-parsed.json"
-echo "    Parsed → ${AUDIO_DIR}/script-parsed.json"
+# Step 1: Parse script.md → ScriptJSON (Implicit in generate-audio.ts)
+# We skip explicit parsing here since generate-audio.ts does it internally.
 
 # Step 2: Generate audio via Fish.audio
 echo ""
@@ -51,28 +48,10 @@ echo "==> Step 3: Resolving screen recordings..."
 SCRIPT_JSON="${AUDIO_DIR}/script.json"
 if [[ -d "${SCREEN_RECORDINGS_DIR}" ]]; then
   # Use Node to inject recording file paths into the demoTip screenCallouts
-  node - <<'EOF'
-const fs = require('fs');
-const scriptJson = JSON.parse(fs.readFileSync(process.env.SCRIPT_JSON, 'utf-8'));
-const recordingsDir = process.env.SCREEN_RECORDINGS_DIR;
-const demoTip = scriptJson.sections.find(s => s.id === 'demoTip');
-if (demoTip) {
-  demoTip.screenCallouts = demoTip.screenCallouts.map((c, i) => {
-    const candidate = `${recordingsDir}/demo-${i + 1}.mp4`;
-    if (fs.existsSync(candidate)) {
-      console.log(`  Matched recording: demo-${i + 1}.mp4 → callout [${i}]`);
-      return { ...c, file: candidate };
-    }
-    console.log(`  No recording found for callout [${i}] — using placeholder`);
-    return c;
-  });
-}
-fs.writeFileSync(process.env.SCRIPT_JSON, JSON.stringify(scriptJson, null, 2));
-EOF
   SCRIPT_JSON="${AUDIO_DIR}/script.json" SCREEN_RECORDINGS_DIR="${SCREEN_RECORDINGS_DIR}" node -e "
     const fs = require('fs');
-    const s = JSON.parse(fs.readFileSync('${SCRIPT_JSON}', 'utf-8'));
-    const dir = '${SCREEN_RECORDINGS_DIR}';
+    const s = JSON.parse(fs.readFileSync(process.env.SCRIPT_JSON, 'utf-8'));
+    const dir = process.env.SCREEN_RECORDINGS_DIR;
     const dt = s.sections.find(x => x.id === 'demoTip');
     if (dt) {
       dt.screenCallouts = dt.screenCallouts.map((c, i) => {
@@ -81,7 +60,7 @@ EOF
         return c;
       });
     }
-    fs.writeFileSync('${SCRIPT_JSON}', JSON.stringify(s, null, 2));
+    fs.writeFileSync(process.env.SCRIPT_JSON, JSON.stringify(s, null, 2));
   "
 else
   echo "    No screen-recordings/ folder found — Demo Tip will use placeholder"
