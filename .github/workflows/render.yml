@@ -1,0 +1,131 @@
+name: Render Short Video
+
+on:
+  repository_dispatch:
+    types: [render-short]
+  workflow_dispatch:
+    inputs:
+      topic_slug:
+        description: "Topic slug (e.g. github-copilot-first-commit)"
+        required: true
+        type: string
+      ai_core_ref:
+        description: "Branch/ref of miller-training-ai-core to pull scripts from"
+        required: false
+        default: "main"
+        type: string
+
+jobs:
+  render:
+    name: Render ${{ github.event.inputs.topic_slug || github.event.client_payload.topic_slug }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout video engine
+        uses: actions/checkout@v4
+
+      - name: Checkout miller-training-ai-core
+        uses: actions/checkout@v4
+        with:
+          repository: mtsllc/miller-training-ai-core
+          ref: ${{ github.event.inputs.ai_core_ref || github.event.client_payload.ai_core_ref || 'main' }}
+          path: ai-core
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Remotion renderer system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            libgbm-dev \
+            libasound2 \
+            libatk1.0-0 \
+            libcairo2 \
+            libcups2 \
+            libdbus-1-3 \
+            libgdk-pixbuf2.0-0 \
+            libgtk-3-0 \
+            libnspr4 \
+            libnss3 \
+            libpango-1.0-0 \
+            libpangocairo-1.0-0 \
+            libx11-6 \
+            libx11-xcb1 \
+            libxcb1 \
+            libxcomposite1 \
+            libxcursor1 \
+            libxdamage1 \
+            libxext6 \
+            libxfixes3 \
+            libxi6 \
+            libxrandr2 \
+            libxrender1 \
+            libxss1 \
+            libxtst6 \
+            xvfb
+
+      - name: Resolve topic slug
+        id: vars
+        run: |
+          SLUG="${{ github.event.inputs.topic_slug || github.event.client_payload.topic_slug }}"
+          echo "topic_slug=${SLUG}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate narration audio (Fish.audio)
+        env:
+          FISH_AUDIO_API_KEY: ${{ secrets.FISH_AUDIO_API_KEY }}
+          FISH_AUDIO_VOICE_ID: ${{ secrets.FISH_AUDIO_VOICE_ID }}
+        run: |
+          npx ts-node src/generate-audio.ts \
+            "ai-core/generated-shorts/${{ steps.vars.outputs.topic_slug }}/script.md" \
+            "tmp/${{ steps.vars.outputs.topic_slug }}/audio" \
+            "${{ steps.vars.outputs.topic_slug }}"
+
+      - name: Resolve screen recordings
+        run: |
+          SLUG="${{ steps.vars.outputs.topic_slug }}"
+          SCRIPT_JSON="tmp/${SLUG}/audio/script.json"
+          RECORDINGS="ai-core/generated-shorts/${SLUG}/screen-recordings"
+          if [[ -d "${RECORDINGS}" ]]; then
+            node -e "
+              const fs = require('fs');
+              const s = JSON.parse(fs.readFileSync('${SCRIPT_JSON}', 'utf-8'));
+              const dir = '${RECORDINGS}';
+              const dt = s.sections.find(x => x.id === 'demoTip');
+              if (dt) {
+                dt.screenCallouts = dt.screenCallouts.map((c, i) => {
+                  const f = dir + '/demo-' + (i+1) + '.mp4';
+                  if (fs.existsSync(f)) return {...c, file: f};
+                  return c;
+                });
+              }
+              fs.writeFileSync('${SCRIPT_JSON}', JSON.stringify(s, null, 2));
+            "
+            echo "Screen recordings resolved."
+          else
+            echo "No screen-recordings/ folder — Demo Tip will use placeholder."
+          fi
+
+      - name: Render video with Remotion
+        run: |
+          mkdir -p output
+          npx remotion render \
+            src/index.tsx \
+            ShortVideo \
+            "output/${{ steps.vars.outputs.topic_slug }}.mp4" \
+            --props "tmp/${{ steps.vars.outputs.topic_slug }}/audio/script.json"
+
+      - name: Upload rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.vars.outputs.topic_slug }}
+          path: output/${{ steps.vars.outputs.topic_slug }}.mp4
+          retention-days: 30
